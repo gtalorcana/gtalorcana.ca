@@ -61,6 +61,18 @@ const K = {
 const trackedIds = env =>
   String(env.TRACKED_EVENTS ?? '').split(',').map(s => s.trim()).filter(s => /^\d+$/.test(s)).map(Number);
 
+// "Complete" for readers means every result and standing is stored. state.done
+// is stricter: it also waits for decklists, which RPH may publish days later.
+function resultsComplete(state) {
+  if (state.done) return true;
+  const phases = state.meta?.phases ?? [];
+  return phases.length > 0 && phases.every(p => p.status === 'COMPLETE' && p.rounds.every(r => {
+    if (!r.pairings) return true;
+    const idx = state.rounds?.[r.id] ?? {};
+    return idx.matches === 'final' && (idx.standings === 'final' || !r.standings);
+  }));
+}
+
 // ── Cron ─────────────────────────────────────────────────────────────────────
 
 async function runCron(env) {
@@ -374,7 +386,7 @@ const eventSummary = state => ({
   name: state.meta?.name ?? `Event ${state.id}`,
   start: state.meta?.start ?? null,
   player_count: state.meta?.player_count ?? null,
-  complete: !!state.done,
+  complete: resultsComplete(state),
   rounds_stored: Object.values(state.rounds ?? {}).filter(r => r.matches).length,
   decklists: hasDecks(state),
 });
@@ -433,7 +445,7 @@ async function handle(request, env, ctx) {
         .map((rid, i) => (values[i] ? `"${rid}":${values[i]}` : null))
         .filter(Boolean)
         .join(',');
-      return `{"meta":${JSON.stringify(state.meta)},"complete":${!!state.done},"decklists":${hasDecks(state)},"players":${players ?? '{}'},"rounds":{${rounds}}}`;
+      return `{"meta":${JSON.stringify(state.meta)},"complete":${resultsComplete(state)},"decklists":${hasDecks(state)},"players":${players ?? '{}'},"rounds":{${rounds}}}`;
     });
     return body == null ? errResponse('No data for this event yet', 404, origin) : respond(body, 200, origin, SERVE_TTL);
   }
