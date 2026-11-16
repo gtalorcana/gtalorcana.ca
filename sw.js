@@ -1,4 +1,4 @@
-const CACHE = 'lore-counter-20261116015734';
+const CACHE = 'lore-counter-20261116020513';
 
 const PRECACHE = [
   '/lore-counter/',
