@@ -613,10 +613,12 @@
     clearError('fetchError');
     hideEventInfo();
 
+    let replied = false;
     try {
       const res = await fetch(`${WORKER}/safe-to-id/event?id=${id}`);
-      const data = await res.json();
-      if (!res.ok) { showError('fetchError', data.error ?? 'Unknown error.'); return; }
+      const data = await readJson(res);
+      replied = true;
+      if (!res.ok) { showError('fetchError', data.error ?? serverNote(res.status, 'load the event')); return; }
 
       eventData = data;
 
@@ -634,7 +636,7 @@
 
       populatePlayers(data.players);
     } catch (e) {
-      showError('fetchError', 'Network error — is the worker running?');
+      showError('fetchError', failureNote(e, replied, 'load the event'));
     } finally {
       fetchBtn.disabled = false;
       fetchBtn.textContent = 'Fetch';
@@ -667,6 +669,7 @@
     const bubbleIdRate = 0.03;
     const mcSamples = 1000;
 
+    let replied = false;
     try {
       const res = await fetch(`${WORKER}/safe-to-id/analyze`, {
         method: 'POST',
@@ -682,16 +685,17 @@
           monte_carlo_samples: mcSamples,
         }),
       });
-      const data = await res.json();
+      const data = await readJson(res);
+      replied = true;
       if (!res.ok) {
-        showError('analyzeError', data.error ?? 'Unknown error.');
+        showError('analyzeError', data.error ?? serverNote(res.status, 'finish the analysis', depth));
         return;
       }
 
       renderResult(data);
       document.getElementById('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (e) {
-      showError('analyzeError', 'Network error — is the worker running?');
+      showError('analyzeError', failureNote(e, replied, 'finish the analysis', depth));
     } finally {
       document.getElementById('loading').style.display = 'none';
       document.getElementById('analyzeBtn').disabled = false;
@@ -972,6 +976,24 @@
   }
 
   // ── Helpers ──────────────────────────────────────────────
+  // An error page from the host (not our Worker) is plain text, not JSON.
+  async function readJson(res) {
+    try { return await res.json(); }
+    catch { if (res.ok) throw new Error('bad-response'); return {}; }
+  }
+  // Full mode on a big event can run past the Worker's time limit.
+  const simpleHint = depth => (depth === 'full' ? ' Full mode can run out of time on large events — try again, or switch to Simple.' : ' Please try again in a minute.');
+  function serverNote(status, what, depth) {
+    if (status === 429) return `Too many requests — couldn't ${what}. Wait a minute and try again.`;
+    return `The server couldn't ${what} (error ${status}).${simpleHint(depth)}`;
+  }
+  // fetch() rejects when offline, and also when the host kills the Worker,
+  // because that error page carries no CORS headers.
+  function failureNote(e, replied, what, depth) {
+    if (!replied && navigator.onLine === false) return `You appear to be offline — couldn't ${what}. Check your connection and try again.`;
+    if (!replied) return `Couldn't ${what} — no usable reply from the server.${simpleHint(depth)}`;
+    return `Something went wrong showing the result (${e?.message ?? 'unknown error'}). Please try again.`;
+  }
   function showError(id, msg) {
     const el = document.getElementById(id);
     el.textContent = msg;
